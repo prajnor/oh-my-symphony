@@ -10,7 +10,7 @@ organized by topic. Release history lives in [CHANGELOG.md](../CHANGELOG.md).
 - [Mock demo: no agent CLI required](#mock-demo-no-agent-cli-required)
 - [WORKFLOW.md essentials](#workflowmd-essentials)
 - [File board and ticket CLI](#file-board-and-ticket-cli)
-- [Trackers: file, Linear, Jira](#trackers-file-linear-jira)
+- [Trackers: file, Linear, Jira, GitHub](#trackers-file-linear-jira-github)
 - [Agent backends](#agent-backends)
 - [Preflight and proof](#preflight-and-proof)
 - [Running Symphony](#running-symphony)
@@ -473,7 +473,7 @@ In Progress with a one-line `## Triage` note without spending a model turn.
 Bug tickets, blocked tickets, ambiguous tickets, and Linear trackers still use
 the Todo prompt.
 
-## Trackers: file, Linear, Jira
+## Trackers: file, Linear, Jira, GitHub
 
 - **File** (`tracker: { kind: file, board_root: ./kanban }`): Markdown tickets
   live in Git next to your code. No API key or signup.
@@ -485,9 +485,38 @@ the Todo prompt.
   [`examples/WORKFLOW.jira.example.md`](../examples/WORKFLOW.jira.example.md)
   (`tracker.kind: jira`, `endpoint`, `project_slug`, `email: $JIRA_EMAIL`,
   `api_key: $JIRA_API_TOKEN`).
+- **GitHub Issues**: see
+  [`examples/WORKFLOW.github.example.md`](../examples/WORKFLOW.github.example.md)
+  (`tracker.kind: github`, `project_slug: owner/repo`, `api_key: $GITHUB_TOKEN`).
+  An open issue's state is a label (each state's name lowercased unless
+  `tracker.github.state_labels` says otherwise); a closed issue is
+  `completed_state` (closed as completed) or `not_planned_state` (not planned
+  or duplicate). Only issues with every `tracker.github.required_labels` label
+  are visible, and removing one stops a running worker. `priority_labels` map
+  labels to priorities; GitHub's "blocked by" issue dependencies become
+  blockers, finished once closed. Notes are issue comments; identifiers are
+  `<identifier_prefix>-<number>` (default `GH-12`). The token needs Issues read
+  and write on the repository (plus Contents if the same token pushes code).
+  `archive_after_days` defaults to 0 here. `symphony doctor` checks the token,
+  the repository and that the labels exist.
 
-Browser issue CRUD is file-tracker only; Linear/Jira boards degrade to
-read-only live status. Full request graphs are file-board-only.
+Browser issue CRUD is file-tracker only; Linear, Jira and GitHub boards
+degrade to read-only live status. Full request graphs are file-board-only.
+
+### `symphony ticket`: one ticket on any tracker
+
+`symphony board` edits Markdown tickets only. `symphony ticket` goes through
+the configured tracker adapter, so prompts can use the same commands on a
+file board, GitHub Issues, Linear or Jira:
+
+```bash
+symphony ticket show GH-12                       # description, labels, blockers, comments
+symphony ticket mv GH-12 Verify                  # any configured state, case-insensitive
+symphony ticket note GH-12 --heading Plan --body-file plan.md   # or --body TEXT, or - for stdin
+```
+
+It reads `$SYMPHONY_WORKFLOW_DIR/WORKFLOW.md` (set for every worker), then
+`./WORKFLOW.md`; `--workflow PATH` overrides both.
 
 ## Agent backends
 
@@ -1609,7 +1638,8 @@ CI on purpose; run them locally.
 Inherited from upstream:
 
 - No SSH worker extension; single-host only.
-- No tracker adapters beyond Linear, Jira, and the file-based Kanban.
+- No tracker adapters beyond Linear, Jira, GitHub Issues, and the file-based
+  Kanban.
 
 Fork-specific:
 

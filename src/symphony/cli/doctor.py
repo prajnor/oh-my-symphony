@@ -36,7 +36,7 @@ import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, Literal
+from typing import TYPE_CHECKING, Iterable, Literal
 
 from .. import component_installed, install_hint
 from .._shell import _is_wsl_launcher, resolve_bash
@@ -64,6 +64,9 @@ from ..workflow import (
 from ..workflow.preflight import stage_turn_budget_error
 from ..workflow.presets import guess_lane_preset
 from ..workflow.verify import run_verify, verify_config
+
+if TYPE_CHECKING:
+    import httpx
 
 
 Status = Literal["pass", "warn", "fail"]
@@ -944,7 +947,52 @@ def check_tracker(cfg: ServiceConfig) -> CheckResult:
                     f"api_key references ${env_name} but the env var is unset",
                 )
         return CheckResult("tracker.api_key", "pass", "api_key present")
+    if tracker.kind == "github":
+        return check_github_tracker(cfg)
     return CheckResult(f"tracker.kind={tracker.kind}", "warn", "unknown tracker kind")
+
+
+def check_github_tracker(
+    cfg: ServiceConfig, http_client: httpx.Client | None = None
+) -> CheckResult:
+    """Token set, repository readable, and the labels the board uses defined."""
+    from ..trackers.github import GitHubIssuesClient
+
+    tracker = cfg.tracker
+    name = "tracker.github"
+    if not tracker.api_key:
+        return CheckResult(
+            "tracker.api_key",
+            "fail",
+            "github tracker requires api_key (set $GITHUB_TOKEN or point api_key at another variable)",
+        )
+    owner, _, repo = tracker.project_slug.partition("/")
+    if not owner or not repo or "/" in repo:
+        return CheckResult(
+            "tracker.project_slug", "fail", "github tracker needs project_slug as owner/repo"
+        )
+    try:
+        with GitHubIssuesClient(tracker, http_client=http_client) as client:
+            client.check_repository()
+            defined = client.repository_labels()
+            used = [
+                *tracker.github.required_labels,
+                *client.state_labels.values(),
+                *tracker.github.priority_labels,
+            ]
+    except SymphonyError as exc:
+        return CheckResult(name, "fail", f"{tracker.project_slug}: {exc}")
+    missing = [label for label in dict.fromkeys(used) if label not in defined]
+    if missing:
+        return CheckResult(
+            name,
+            "warn",
+            f"{tracker.project_slug} reachable; labels not defined yet: {', '.join(missing)} "
+            "(GitHub creates a missing label on first use, without a colour or description)",
+        )
+    return CheckResult(
+        name, "pass", f"{tracker.project_slug} reachable; all {len(set(used))} labels defined"
+    )
 
 
 def check_shell() -> CheckResult:

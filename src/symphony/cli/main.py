@@ -4,6 +4,7 @@ Subcommands:
     symphony [WORKFLOW]            run orchestrator (optionally with HTTP API via --port)
     symphony tui [WORKFLOW]        run orchestrator + Jira-style CLI Kanban TUI
     symphony board ...             file-tracker board helper
+    symphony ticket ...            show/move/annotate a ticket on any tracker
     symphony factory ...           initialize, sync, and start a beginner factory
     symphony doctor [WORKFLOW]     preflight checks for WORKFLOW.md
     symphony release check ...     validate app release evidence
@@ -46,6 +47,7 @@ SUBCOMMANDS: tuple[tuple[str, str], ...] = (
     ("doctor", "preflight a WORKFLOW.md before launching"),
     ("eject", "copy default prompts and hooks into a project for editing"),
     ("board", "manage the file-based Kanban board (init/ls/new/mv/update/show/graph)"),
+    ("ticket", "show, move or annotate one ticket on any tracker (show/mv/note)"),
     ("factory", "initialize, sync, and start an autonomous development factory"),
     ("service", "run the orchestrator as a managed background service"),
     ("project", "register and run independent project services"),
@@ -462,6 +464,10 @@ def main(argv: list[str] | None = None) -> int:
         from . import board
 
         return board.main(raw_argv[1:])
+    if raw_argv and raw_argv[0] == "ticket":
+        from . import ticket
+
+        return ticket.main(raw_argv[1:])
     if raw_argv and raw_argv[0] == "factory":
         from . import factory
 

@@ -57,6 +57,17 @@ def validate_for_dispatch(config: ServiceConfig) -> None:
             raise ConfigValidationError(
                 "tracker.board_root is required when tracker.kind=file"
             )
+    if config.tracker.kind == "github":
+        if not config.tracker.api_key:
+            raise MissingTrackerApiKey(
+                "tracker.api_key missing or empty after $VAR resolution "
+                "(set $GITHUB_TOKEN or point api_key at another variable)"
+            )
+        owner, _, repo = config.tracker.project_slug.partition("/")
+        if not owner or not repo or "/" in repo:
+            raise MissingTrackerProjectSlug(
+                "tracker.project_slug required for github tracker, as owner/repo"
+            )
     if config.tracker.kind == "jira":
         if not config.tracker.endpoint:
             raise MissingTrackerEndpoint(

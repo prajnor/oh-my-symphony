@@ -96,6 +96,22 @@ class JiraCommentDeliveryUncertain(SymphonyError):
     code = "jira_comment_delivery_uncertain"
 
 
+class GitHubApiRequestError(SymphonyError):
+    code = "github_api_request"
+
+
+class GitHubApiStatusError(SymphonyError):
+    code = "github_api_status"
+
+
+class GitHubUnknownPayload(SymphonyError):
+    code = "github_unknown_payload"
+
+
+class GitHubUnknownState(SymphonyError):
+    code = "github_unknown_state"
+
+
 class MissingTrackerEmail(SymphonyError):
     code = "missing_tracker_email"
 
