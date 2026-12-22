@@ -873,6 +873,13 @@ input, textarea, [contenteditable="true"] {
   border-color: var(--accent);
 }
 
+/* Fields the board can't change (a tracker's own fields) read as such. */
+.input:disabled, .textarea:disabled, .select:disabled, .input[readonly] {
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  cursor: not-allowed;
+}
+
 /* Non-hostile validation: never flash red on untouched required fields */
 :where(.input, .textarea, .select):is(:user-invalid, .user-invalid-fallback) {
   border-color: var(--status-destructive);
@@ -923,6 +930,7 @@ input, textarea, [contenteditable="true"] {
 .btn:hover { background: var(--bg-hover); }
 .btn:active { background: var(--bg-active); }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+a.btn { text-decoration: none; }
 
 .btn-primary {
   background: var(--accent-fill);
@@ -1961,6 +1969,24 @@ kbd {
 .live-actions { display: flex; justify-content: flex-end; }
 
 .drawer-meta { font-size: 0.8125rem; color: var(--text-secondary); display: flex; flex-direction: column; gap: 0.125rem; }
+
+/* A tracker issue's link and comments (GitHub boards). */
+.drawer-links { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.drawer-comments { display: grid; gap: 0.5rem; }
+.issue-comments { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.75rem; }
+.issue-comment { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0.625rem 0.75rem; }
+.issue-comment-meta { font-size: 0.8125rem; color: var(--text-secondary); margin-bottom: 0.375rem; }
+.issue-comment-meta strong { color: var(--text-primary); font-weight: 600; }
+.issue-comment-body { font-size: 0.875rem; line-height: 1.55; overflow-wrap: anywhere; }
+.issue-comment-body p, .issue-comment-body ul, .issue-comment-body ol { margin: 0 0 0.5rem; }
+.issue-comment-body pre {
+  background: var(--bg-subtle);
+  border-radius: var(--radius-sm);
+  padding: 0.5rem 0.625rem;
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+}
 
 /* ---------------------------------------------------------------------- */
 /* Toasts                                                                   */

@@ -500,8 +500,18 @@ the Todo prompt.
   `archive_after_days` defaults to 0 here. `symphony doctor` checks the token,
   the repository and that the labels exist.
 
-Browser issue CRUD is file-tracker only; Linear, Jira and GitHub boards
-degrade to read-only live status. Full request graphs are file-board-only.
+Browser issue CRUD is file-tracker only. A GitHub board lists the repository's
+agent issues on the Board and in the Inbox: you can move an issue between
+lanes, and "Request changes" posts your feedback as a comment before sending it
+back. Issues are created and edited on GitHub (the board's New button opens
+GitHub's form), and Done comes from closing the issue, usually by merging its
+pull request, so the Inbox has no Approve button there. The board reuses one
+listing for 20 seconds to stay within GitHub's rate limit. Linear and Jira
+boards degrade to read-only live status. Full request graphs are
+file-board-only.
+
+Without a preview recipe, `preview.note` (text) says on the Preview page why
+there is none yet.
 
 ### `symphony ticket`: one ticket on any tracker
 

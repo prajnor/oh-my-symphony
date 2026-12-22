@@ -44,6 +44,8 @@ def _issue_card(
             {"identifier": b.identifier, "state": b.state} for b in issue.blocked_by
         ],
         "attention": attention,
+        # The issue's page in its tracker, when it has one (not file boards).
+        "url": issue.url,
         "created_at": issue.created_at.isoformat() if issue.created_at else None,
         "updated_at": issue.updated_at.isoformat() if issue.updated_at else None,
     }
@@ -432,6 +434,7 @@ def _workflow_payload(cfg: ServiceConfig) -> dict[str, Any]:
             "url_path": cfg.preview.url_path,
             "release_ticket": cfg.preview.release_ticket,
             "acceptance": list(cfg.preview.acceptance),
+            "note": cfg.preview.note,
         },
         "polling_interval_ms": cfg.poll_interval_ms,
     }

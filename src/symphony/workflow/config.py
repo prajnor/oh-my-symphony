@@ -534,6 +534,8 @@ class PreviewConfig:
     startup_timeout_ms: int = 30_000
     release_ticket: str = ""
     acceptance: tuple[str, ...] = ()
+    # Shown on the Preview page while there is no preview, e.g. why not yet.
+    note: str = ""
 
 
 @dataclass(frozen=True)
