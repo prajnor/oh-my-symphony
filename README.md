@@ -179,6 +179,7 @@ shows turns and tokens without an LLM, but cards do not move.
 | `symphony doctor [WORKFLOW] [--run-verify]` | Preflight checks for `WORKFLOW.md` |
 | `symphony eject [prompts\|hooks\|all] [WORKFLOW]` | Copy default prompts/hooks into the project for editing |
 | `symphony board init\|ls\|new\|mv\|update\|show\|graph` | Validated file-board ticket tool |
+| `symphony ticket show\|mv\|note` | One ticket on any tracker (file, GitHub, Linear, Jira) |
 | `symphony tui [WORKFLOW]` | Orchestrator + terminal Kanban TUI |
 | `symphony [WORKFLOW]` | Orchestrator headless, with web board and `WORKFLOW-PROGRESS.md` |
 | `symphony service start\|stop\|restart\|status\|logs` | Managed background orchestrator |

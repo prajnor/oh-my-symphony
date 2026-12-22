@@ -12,13 +12,16 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 
-SUPPORTED_TRACKER_KINDS = {"linear", "file", "jira"}
+SUPPORTED_TRACKER_KINDS = {"linear", "file", "jira", "github"}
 LINEAR_DEFAULT_ENDPOINT = "https://api.linear.app/graphql"
 LINEAR_API_KEY_ENV = "LINEAR_API_KEY"
 # Jira Cloud Basic Auth uses (account email, API token).
 # Tokens are minted at id.atlassian.com → "Manage account" → "Security".
 JIRA_API_TOKEN_ENV = "JIRA_API_TOKEN"
 JIRA_EMAIL_ENV = "JIRA_EMAIL"
+# GitHub Issues: a token that can read and write the repository's issues.
+GITHUB_DEFAULT_ENDPOINT = "https://api.github.com"
+GITHUB_TOKEN_ENV = "GITHUB_TOKEN"
 
 DEFAULT_ACTIVE_STATES = ("Todo", "In Progress", "Verify", "Document")
 DEFAULT_TERMINAL_STATES = (

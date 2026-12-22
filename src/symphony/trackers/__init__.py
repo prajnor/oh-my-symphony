@@ -8,6 +8,7 @@ Adapters live as submodules:
     symphony.trackers.file    -> FileBoardTracker  (Markdown ticket files)
     symphony.trackers.linear  -> LinearClient      (Linear GraphQL)
     symphony.trackers.jira    -> JiraClient        (Jira Cloud REST API v3)
+    symphony.trackers.github  -> GitHubIssuesClient (GitHub Issues REST API)
 """
 
 from __future__ import annotations
@@ -71,6 +72,10 @@ def build_tracker_client(cfg: ServiceConfig) -> TrackerClient:
         from .jira import JiraClient
 
         return JiraClient(cfg.tracker)
+    if kind == "github":
+        from .github import GitHubIssuesClient
+
+        return GitHubIssuesClient(cfg.tracker)
     raise UnsupportedTrackerKind("tracker kind not supported", kind=kind)
 
 

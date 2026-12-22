@@ -54,6 +54,7 @@ from .config import (
     ServerConfig,
     ServiceConfig,
     SystemConfig,
+    GitHubTrackerSettings,
     TrackerConfig,
     TuiConfig,
     WikiConfig,
@@ -103,6 +104,8 @@ from .constants import (
     JIRA_API_TOKEN_ENV,
     JIRA_EMAIL_ENV,
     LINEAR_API_KEY_ENV,
+    GITHUB_DEFAULT_ENDPOINT,
+    GITHUB_TOKEN_ENV,
     LINEAR_DEFAULT_ENDPOINT,
     SUPPORTED_AGENT_KINDS,
     selectable_agent_kinds,
@@ -179,9 +182,12 @@ def build_service_config(
         tracker_raw = {}
 
     tracker_kind = _as_str(tracker_raw.get("kind")).strip()
-    endpoint_default = (
-        LINEAR_DEFAULT_ENDPOINT if tracker_kind == "linear" else _as_str(tracker_raw.get("endpoint"))
-    )
+    if tracker_kind == "linear":
+        endpoint_default = LINEAR_DEFAULT_ENDPOINT
+    elif tracker_kind == "github":
+        endpoint_default = GITHUB_DEFAULT_ENDPOINT
+    else:
+        endpoint_default = _as_str(tracker_raw.get("endpoint"))
     tracker_endpoint = _as_str(tracker_raw.get("endpoint"), endpoint_default)
     raw_api_key = tracker_raw.get("api_key")
     if raw_api_key is None and tracker_kind == "linear":
@@ -189,6 +195,8 @@ def build_service_config(
         raw_api_key = "$" + LINEAR_API_KEY_ENV
     if raw_api_key is None and tracker_kind == "jira":
         raw_api_key = "$" + JIRA_API_TOKEN_ENV
+    if raw_api_key is None and tracker_kind == "github":
+        raw_api_key = "$" + GITHUB_TOKEN_ENV
     tracker_api_key = _as_str(resolve_var_indirection(raw_api_key))
 
     raw_email = tracker_raw.get("email")
@@ -218,7 +226,8 @@ def build_service_config(
 
     archive_after_raw = tracker_raw.get("archive_after_days")
     if archive_after_raw is None:
-        archive_after_days = 30
+        # GitHub closes finished issues itself; an archive lane would need a label.
+        archive_after_days = 0 if tracker_kind == "github" else 30
     elif isinstance(archive_after_raw, bool) or not isinstance(archive_after_raw, int):
         # Reject bools (which `int` accepts) and non-int types up front so
         # `archive_after_days: true` doesn't silently mean 1 day.
@@ -264,6 +273,7 @@ def build_service_config(
         archive_after_days=archive_after_days,
         email=tracker_email,
         network_timeout_seconds=network_timeout_seconds,
+        github=_github_tracker_settings(tracker_raw.get("github")),
     )
 
     polling_raw = cfg.get("polling") or {}
@@ -1663,4 +1673,69 @@ def _build_continuous_improvement_config(
         modes=modes,
         mode_interval_hours=mode_interval_hours,
         max_improvement_tickets_per_run=max_improvement_tickets_per_run,
+    )
+
+
+def _github_tracker_settings(raw: Any) -> GitHubTrackerSettings:
+    """tracker.github — label and state mapping for tracker.kind=github."""
+    if raw is None:
+        return GitHubTrackerSettings()
+    if not isinstance(raw, dict):
+        raise ConfigValidationError("tracker.github must be a mapping", value=raw)
+    defaults = GitHubTrackerSettings()
+
+    required_raw = raw.get("required_labels", [])
+    if not isinstance(required_raw, list) or not all(
+        isinstance(item, str) and item.strip() for item in required_raw
+    ):
+        raise ConfigValidationError(
+            "tracker.github.required_labels must be a list of label names",
+            value=required_raw,
+        )
+
+    state_labels_raw = raw.get("state_labels", {})
+    if not isinstance(state_labels_raw, dict) or not all(
+        isinstance(k, str) and isinstance(v, str) and k.strip() and v.strip()
+        for k, v in state_labels_raw.items()
+    ):
+        raise ConfigValidationError(
+            "tracker.github.state_labels must map state names to label names",
+            value=state_labels_raw,
+        )
+
+    priority_raw = raw.get("priority_labels", {})
+    if not isinstance(priority_raw, dict) or not all(
+        isinstance(k, str)
+        and k.strip()
+        and isinstance(v, int)
+        and not isinstance(v, bool)
+        for k, v in priority_raw.items()
+    ):
+        raise ConfigValidationError(
+            "tracker.github.priority_labels must map label names to integers",
+            value=priority_raw,
+        )
+
+    prefix = _as_str(raw.get("identifier_prefix"), defaults.identifier_prefix).strip()
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,15}", prefix):
+        raise ConfigValidationError(
+            "tracker.github.identifier_prefix must be letters, digits or _ "
+            "and start with a letter",
+            value=prefix,
+        )
+
+    completed = _as_str(raw.get("completed_state"), defaults.completed_state).strip()
+    not_planned = _as_str(raw.get("not_planned_state"), defaults.not_planned_state).strip()
+    if not completed or not not_planned:
+        raise ConfigValidationError(
+            "tracker.github.completed_state and not_planned_state must be non-empty"
+        )
+
+    return GitHubTrackerSettings(
+        required_labels=tuple(item.strip().lower() for item in required_raw),
+        state_labels={k.strip().lower(): v.strip().lower() for k, v in state_labels_raw.items()},
+        priority_labels={k.strip().lower(): v for k, v in priority_raw.items()},
+        identifier_prefix=prefix,
+        completed_state=completed,
+        not_planned_state=not_planned,
     )

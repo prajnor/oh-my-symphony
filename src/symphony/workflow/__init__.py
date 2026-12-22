@@ -106,6 +106,7 @@ from .config import (
     ServerConfig,
     ServiceConfig,
     SystemConfig,
+    GitHubTrackerSettings,
     TrackerConfig,
     TuiConfig,
     WikiConfig,
@@ -125,6 +126,7 @@ __all__ = [
     "expand_path_value",
     # config
     "TrackerConfig",
+    "GitHubTrackerSettings",
     "HooksConfig",
     "AgentConfig",
     "AgentProfileConfig",

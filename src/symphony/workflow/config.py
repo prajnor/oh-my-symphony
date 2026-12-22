@@ -53,6 +53,26 @@ from .presets import board_uses_shipped_contracts
 
 
 @dataclass(frozen=True)
+class GitHubTrackerSettings:
+    """tracker.kind=github: how one repository's issues map onto states.
+
+    An open issue's state comes from its labels: `state_labels` maps a state
+    (lowercased) to its label, and any state not listed uses its own name,
+    lowercased. A closed issue is `completed_state` when closed as completed
+    and `not_planned_state` otherwise. Only issues carrying every
+    `required_labels` label are visible, so people opt issues in.
+    `priority_labels` maps a label (lowercased) to a priority, lowest first.
+    """
+
+    required_labels: tuple[str, ...] = ()
+    state_labels: dict[str, str] = field(default_factory=dict)
+    priority_labels: dict[str, int] = field(default_factory=dict)
+    identifier_prefix: str = "GH"
+    completed_state: str = "Done"
+    not_planned_state: str = "Cancelled"
+
+
+@dataclass(frozen=True)
 class TrackerConfig:
     kind: str
     endpoint: str
@@ -82,6 +102,8 @@ class TrackerConfig:
     # Timeout used by Jira/Linear HTTP clients for each network operation.
     # File tracker ignores this field.
     network_timeout_seconds: float = 30.0
+    # tracker.kind=github: label and state mapping. Other adapters ignore it.
+    github: GitHubTrackerSettings = field(default_factory=GitHubTrackerSettings)
 
 
 @dataclass(frozen=True)

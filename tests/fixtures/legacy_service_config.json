@@ -28,7 +28,15 @@
     "archive_state": "Archive",
     "archive_after_days": 30,
     "email": "",
-    "network_timeout_seconds": 30.0
+    "network_timeout_seconds": 30.0,
+    "github": {
+      "required_labels": [],
+      "state_labels": {},
+      "priority_labels": {},
+      "identifier_prefix": "GH",
+      "completed_state": "Done",
+      "not_planned_state": "Cancelled"
+    }
   },
   "hooks": {
     "after_create": null,
