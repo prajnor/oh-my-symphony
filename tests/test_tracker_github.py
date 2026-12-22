@@ -347,6 +347,15 @@ def test_config_block_defaults_and_normalization(tmp_path: Path, monkeypatch: py
     client.close()
 
 
+def test_standard_defaults_leave_a_github_tracker_alone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GITHUB_TOKEN", "from-env")
+    text = "---\ndefaults: standard\n" + WORKFLOW.removeprefix("---\n")
+    cfg = build_service_config(load_workflow(_write_workflow(tmp_path, text)))
+    assert cfg.tracker.archive_after_days == 0
+    assert list(cfg.tracker.terminal_states) == ["Human Review", "Blocked", "Done", "Cancelled"]
+    assert cfg.hooks.after_create  # the other standard defaults still apply
+
+
 @pytest.mark.parametrize(
     "block",
     [

@@ -174,7 +174,16 @@ def build_service_config(
             )
         from ..templates.project import fill_missing, standard_defaults
 
-        cfg = fill_missing(cfg, standard_defaults())
+        defaults = standard_defaults()
+        explicit_tracker = cfg.get("tracker")
+        if (
+            isinstance(explicit_tracker, dict)
+            and _as_str(explicit_tracker.get("kind")).strip() == "github"
+        ):
+            # The standard tracker block describes a Markdown board (board_root,
+            # an Archive lane every 30 days) that a GitHub repository doesn't have.
+            defaults = {key: value for key, value in defaults.items() if key != "tracker"}
+        cfg = fill_missing(cfg, defaults)
     base_dir = workflow.base_dir()
 
     tracker_raw = cfg.get("tracker") or {}
