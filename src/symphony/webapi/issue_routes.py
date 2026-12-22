@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import time
 from functools import partial
 from typing import Any
 
@@ -22,12 +23,14 @@ from ..orchestrator.scheduler import (
     group_by_request,
 )
 from ..skills import normalize_skill_names
+from ..trackers import build_tracker_client
 from ..trackers.file import FileBoardTracker, parse_ticket_file
 from ..trackers.validate import validate_ticket_dependencies
 from ..workflow import (
     selectable_agent_kinds,
     ServiceConfig,
 )
+from ..workflow.constants import GITHUB_DEFAULT_ENDPOINT
 from ..workflow.mutate import WorkflowMutationError
 from .context import _Ctx
 from .payloads import (
@@ -62,6 +65,54 @@ from .validation import (
 )
 
 log = get_logger()
+
+# Trackers whose issues the board lists, moves and sends feedback to, without
+# creating or editing them: people do that in the tracker itself.
+_LISTED_TRACKERS = frozenset({"github"})
+
+# The page polls the board every 5 s and one GitHub listing costs two API calls
+# or more (open issues, then closed ones), so a listing is reused this long. A
+# change made from the board drops it at once.
+_TRACKER_LIST_TTL_SECONDS = 20.0
+
+# Longest review feedback the board posts in one go.
+_MAX_FEEDBACK_CHARS = 20_000
+
+# Attention notes about the file board's automatic blocked-fix tickets, which
+# other trackers don't have.
+_FILE_ONLY_ATTENTION = ("blocked_recovery_",)
+
+
+def _new_issue_url(cfg: ServiceConfig) -> str | None:
+    """The tracker's own new-issue page, for trackers the board can't create in."""
+    if cfg.tracker.kind != "github":
+        return None
+    endpoint = (cfg.tracker.endpoint or GITHUB_DEFAULT_ENDPOINT).rstrip("/")
+    if endpoint == GITHUB_DEFAULT_ENDPOINT:
+        site = "https://github.com"
+    elif endpoint.endswith("/api/v3"):  # GitHub Enterprise Server
+        site = endpoint.removesuffix("/api/v3")
+    else:
+        return None
+    return f"{site}/{cfg.tracker.project_slug}/issues/new/choose"
+
+
+def _check_feedback(raw: Any) -> str:
+    if not isinstance(raw, str) or not raw.strip():
+        raise WorkflowMutationError("feedback must be non-empty text")
+    note = raw.strip()
+    if len(note) > _MAX_FEEDBACK_CHARS:
+        raise WorkflowMutationError(
+            f"feedback is longer than {_MAX_FEEDBACK_CHARS} characters"
+        )
+    return note
+
+
+def _with_feedback(description: str | None, note: str) -> str:
+    """The file board keeps review feedback in the ticket body."""
+    base = (description or "").rstrip()
+    section = f"## Review feedback\n\n{note}"
+    return f"{base}\n\n{section}" if base else section
 
 
 # ---------------------------------------------------------------------------
@@ -146,26 +197,74 @@ def _register_issue_routes(
             },
         )
 
+    # The last listing of a listed tracker's issues, reused for
+    # _TRACKER_LIST_TTL_SECONDS. The lock keeps concurrent polls to one fetch.
+    tracker_list: dict[str, Any] = {"key": None, "at": 0.0, "issues": []}
+    tracker_list_lock = asyncio.Lock()
+
+    async def _listed_tracker_issues(cfg: ServiceConfig) -> list[Issue]:
+        key = (cfg.tracker.kind, cfg.tracker.project_slug, cfg.tracker.endpoint)
+        async with tracker_list_lock:
+            fresh = time.monotonic() - tracker_list["at"] < _TRACKER_LIST_TTL_SECONDS
+            if tracker_list["key"] == key and fresh:
+                return list(tracker_list["issues"])
+            states = list(_valid_states(cfg).values())
+
+            def fetch() -> list[Issue]:
+                client = build_tracker_client(cfg)
+                try:
+                    return client.fetch_issues_by_states(states)
+                finally:
+                    client.close()
+
+            issues = await asyncio.to_thread(fetch)
+            tracker_list.update(key=key, at=time.monotonic(), issues=issues)
+            return list(issues)
+
+    def _forget_tracker_issues() -> None:
+        tracker_list.update(key=None, at=0.0, issues=[])
+
+    def _board_attention(issue: Issue, cfg: ServiceConfig) -> dict[str, Any] | None:
+        attention = orchestrator.issue_attention(issue)
+        if (
+            attention is not None
+            and cfg.tracker.kind != "file"
+            and str(attention.get("kind") or "").startswith(_FILE_ONLY_ATTENTION)
+        ):
+            return None
+        return attention
+
     async def handle_board(_request: web.Request) -> web.Response:
         cfg = ctx.config()
-        issues: list[dict[str, Any]] = []
-        read_only = cfg.tracker.kind != "file"
-        if not read_only:
+        kind = cfg.tracker.kind
+        fetched: list[Issue] = []
+        if kind == "file":
             tracker = FileBoardTracker(cfg.tracker)
             all_states = list(_valid_states(cfg).values())
             fetched = await asyncio.to_thread(
                 tracker.fetch_issues_by_states, all_states
             )
-            issues = [
-                _issue_card(i, attention=orchestrator.issue_attention(i))
-                for i in sorted(fetched, key=registration_order_key)
-            ]
+        elif kind in _LISTED_TRACKERS:
+            fetched = await _listed_tracker_issues(cfg)
+        issues = [
+            _issue_card(i, attention=_board_attention(i, cfg))
+            for i in sorted(fetched, key=registration_order_key)
+        ]
+        # read_only: nothing can change from the board. editable: tickets and
+        # columns can be created and edited (file board only). A listed
+        # tracker's issues can still move lanes and receive review feedback.
+        read_only = kind != "file" and kind not in _LISTED_TRACKERS
         return web.json_response(
             {
                 "board": {
                     "name": ctx.workflow_dir().name,
-                    "tracker_kind": cfg.tracker.kind,
+                    "tracker_kind": kind,
                     "read_only": read_only,
+                    "editable": kind == "file",
+                    # Approving from the board means Done. For GitHub, Done
+                    # closes the issue, which merging its pull request does.
+                    "approve_on_board": kind == "file",
+                    "new_issue_url": _new_issue_url(cfg),
                     "default_agent_kind": cfg.agent.kind,
                     "agent_kinds": sorted(selectable_agent_kinds(cfg.agent.profiles)),
                     # The optional PM Workspace distribution backs the Artifacts page.
@@ -433,8 +532,55 @@ def _register_issue_routes(
         orchestrator.request_refresh()
         return web.json_response({"identifier": identifier, "state": state}, status=201)
 
+    async def _artifacts_for(identifier: str) -> list[dict[str, Any]]:
+        store = ctx.artifacts()
+        if store is None:
+            return []
+        records = await asyncio.to_thread(store.list_for, identifier)
+        return [_artifact_json(identifier, record) for record in records]
+
+    async def _listed_issue_detail(identifier: str, cfg: ServiceConfig) -> web.Response:
+        def fetch() -> tuple[Issue | None, list[dict[str, Any]]]:
+            client = build_tracker_client(cfg)
+            try:
+                issue = client.fetch_issue_full_by_id(identifier)
+                if issue is None:
+                    return None, []
+                # Not part of the TrackerClient protocol; GitHub has it.
+                fetch_comments = getattr(client, "fetch_comments", None)
+                comments = fetch_comments(issue) if callable(fetch_comments) else []
+                return issue, comments if isinstance(comments, list) else []
+            finally:
+                client.close()
+
+        issue, comments = await asyncio.to_thread(fetch)
+        if issue is None:
+            return _json_error(404, "issue_not_found", f"unknown issue {identifier}")
+        budgets: dict[str, Any] = {"available": False, "items": []}
+        if callable(getattr(orchestrator, "issue_budget_snapshot", None)):
+            try:
+                budgets = await orchestrator.issue_budget_snapshot(issue)
+            except Exception as exc:
+                log.warning("issue_budgets_unavailable", identifier=identifier, error=str(exc))
+        return web.json_response(
+            {
+                **_issue_card(issue, attention=_board_attention(issue, cfg)),
+                "description": issue.description or "",
+                "frontmatter": {},
+                "url": issue.url,
+                "comments": comments,
+                "live": _live_by_identifier(orchestrator).get(issue.identifier),
+                "scheduling": {"available": False, "stale": False, "node": None},
+                "budgets": budgets,
+                "artifacts": await _artifacts_for(issue.identifier),
+            }
+        )
+
     async def handle_issue_detail(request: web.Request) -> web.Response:
         identifier = _check_identifier(request.match_info["identifier"])
+        cfg = ctx.config()
+        if cfg.tracker.kind in _LISTED_TRACKERS:
+            return await _listed_issue_detail(identifier, cfg)
         tracker = ctx.file_tracker()
         path = await asyncio.to_thread(tracker.find_path, identifier)
         if path is None:
@@ -549,10 +695,76 @@ def _register_issue_routes(
             },
         )
 
+    async def _listed_issue_patch(
+        identifier: str, body: dict[str, Any], cfg: ServiceConfig
+    ) -> web.Response:
+        """Move a listed tracker's issue and post review feedback as a comment."""
+        others = sorted(set(body) - {"state", "feedback"})
+        if others:
+            return _json_error(
+                400,
+                "edit_in_tracker",
+                f"change {', '.join(others)} in {cfg.tracker.kind}; "
+                "the board only moves issues and sends feedback",
+            )
+        note = _check_feedback(body["feedback"]) if "feedback" in body else None
+        new_state = _check_state(cfg, body["state"]) if "state" in body else None
+        if note is None and new_state is None:
+            return _json_error(400, "empty_patch", "no editable fields in body")
+
+        def fetch() -> Issue | None:
+            client = build_tracker_client(cfg)
+            try:
+                return client.fetch_issue_full_by_id(identifier)
+            finally:
+                client.close()
+
+        current = await asyncio.to_thread(fetch)
+        if current is None:
+            return _json_error(404, "issue_not_found", f"unknown issue {identifier}")
+        target = new_state if new_state and new_state.lower() != current.state.lower() else None
+        if target and orchestrator.find_running_issue_id(current.identifier) is not None:
+            return _json_error(
+                409,
+                "state_in_use",
+                f"{current.identifier} has a running worker; pause or wait before changing state",
+            )
+
+        issue: Issue = current
+
+        def apply() -> None:
+            client = build_tracker_client(cfg)
+            try:
+                # The comment goes first, so the agent sees it when the move
+                # hands the issue back.
+                if note is not None:
+                    client.append_note(issue, "Review feedback", note)
+                if target:
+                    client.update_state(issue, target)
+            finally:
+                client.close()
+
+        try:
+            await asyncio.to_thread(apply)
+        finally:
+            _forget_tracker_issues()
+        if target:
+            await asyncio.to_thread(
+                ctx.stats().record_transition,
+                issue=current.identifier,
+                from_state=current.state.lower(),
+                to_state=target.lower(),
+            )
+        orchestrator.request_refresh()
+        updated = sorted(key for key in ("feedback", "state") if key in body)
+        return web.json_response({"identifier": current.identifier, "updated": updated})
+
     async def handle_issue_patch(request: web.Request) -> web.Response:
         identifier = _check_identifier(request.match_info["identifier"])
         body = await _read_json(request)
         cfg = ctx.config()
+        if cfg.tracker.kind in _LISTED_TRACKERS:
+            return await _listed_issue_patch(identifier, body, cfg)
         tracker = ctx.file_tracker()
         current = await asyncio.to_thread(tracker.fetch_issue_full_by_id, identifier)
         if current is None:
@@ -563,6 +775,11 @@ def _register_issue_routes(
             fields["title"] = _check_title(body.get("title"))
         if "description" in body:
             fields["description"] = _check_description(body.get("description"))
+        if "feedback" in body:
+            base = fields.get("description", current.description)
+            fields["description"] = _check_description(
+                _with_feedback(base, _check_feedback(body.get("feedback")))
+            )
         if "priority" in body:
             priority = _check_priority(body.get("priority"))
             if priority is None:

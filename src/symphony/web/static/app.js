@@ -1986,8 +1986,35 @@
     }, label)));
   }
 
+  // What a person can change from this board. A file board edits everything.
+  // A GitHub board moves issues and sends review feedback; issues are created
+  // and edited on GitHub, and Done comes from merging the pull request. Other
+  // trackers are read-only here.
+  function boardCaps() {
+    const board = state.board && state.board.board;
+    const readOnly = Boolean(board && board.read_only);
+    return {
+      readOnly,
+      editable: Boolean(board) && !readOnly && board.editable !== false,
+      approve: Boolean(board) && !readOnly && board.approve_on_board !== false,
+      newIssueUrl: (board && !readOnly && board.new_issue_url) || null,
+      trackerKind: (board && board.tracker_kind) || '',
+    };
+  }
+
+  // A link into the tracker, opened in a new tab; null unless the URL is http(s).
+  function trackerLink(url, label, className = 'btn btn-ghost') {
+    if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) return null;
+    return el('a', { class: className, href: url, target: '_blank', rel: 'noopener noreferrer' }, label);
+  }
+
+  function trackerLinkLabel() {
+    return boardCaps().trackerKind === 'github' ? t('issue.openOnGitHub') : t('issue.openInTracker');
+  }
+
   function buildBoardTopbar() {
-    const readOnly = Boolean(state.board && state.board.board.read_only);
+    const caps = boardCaps();
+    const readOnly = caps.readOnly;
     const hasTerminalColumns = Boolean(state.board && state.board.columns.some((c) => c.terminal));
     const search = el('input', {
       type: 'text',
@@ -2005,7 +2032,7 @@
     });
     const rightControls = [buildBoardViewToggle()];
     if (state.boardView === 'lanes' && hasTerminalColumns) rightControls.push(buildBoardScopeToggle());
-    if (!readOnly && state.boardView === 'lanes') {
+    if (caps.editable && state.boardView === 'lanes') {
       rightControls.push(el('button', {
         class: 'btn btn-primary',
         type: 'button',
@@ -2013,13 +2040,17 @@
         'data-keys': 'n',
         onClick: () => openIssueModal(),
       }, t('board.newIssueButton')));
+    } else if (caps.newIssueUrl && state.boardView === 'lanes') {
+      const link = trackerLink(caps.newIssueUrl, t('board.newIssueInTracker'), 'btn btn-primary');
+      if (link) rightControls.push(link);
     }
     const bar = el('div', { class: 'topbar' }, [
       el('div', { class: 'topbar-left' }, state.boardView === 'lanes' ? [search] : []),
       el('div', { class: 'topbar-right' }, rightControls),
     ]);
-    if (!readOnly) return bar;
-    return el('div', { class: 'topbar-wrap' }, [el('div', { class: 'banner banner-info' }, t('board.readOnlyTracker')), bar]);
+    if (caps.editable) return bar;
+    const banner = readOnly ? t('board.readOnlyTracker') : t('board.trackerManaged');
+    return el('div', { class: 'topbar-wrap' }, [el('div', { class: 'banner banner-info' }, banner), bar]);
   }
 
   function buildBoardScopeToggle() {
@@ -2390,7 +2421,7 @@
       ? visibleColumns.slice(state.mobileColumnIndex, state.mobileColumnIndex + 1)
       : visibleColumns;
     for (const col of columnsToRender) grid.appendChild(buildColumnEl(col, byColumn.get(col.name) || [], live, board.read_only));
-    if (!board.read_only && !mobileSingleLane) grid.appendChild(el('div', { class: 'add-column-ghost', onClick: openAddColumnModal }, t('board.addColumnGhost')));
+    if (boardCaps().editable && !mobileSingleLane) grid.appendChild(el('div', { class: 'add-column-ghost', onClick: openAddColumnModal }, t('board.addColumnGhost')));
     layout.appendChild(grid);
     if (state.boardScope !== 'all') {
       const terminalGroups = columns
@@ -2429,8 +2460,8 @@
     } else if (!query && !state.needsYouOnly && !issues.length && columnsToRender.length) {
       // A first-ticket hint applies only to a genuinely empty board.
       layout.appendChild(el('div', { class: 'board-empty-hint' }, [
-        el('span', null, board.read_only ? t('board.emptyBoardReadonly') : t('board.emptyBoardHint')),
-        !board.read_only
+        el('span', null, boardCaps().editable ? t('board.emptyBoardHint') : t('board.emptyBoardReadonly')),
+        boardCaps().editable
           ? el('button', { class: 'btn btn-primary btn-sm', type: 'button', onClick: () => openIssueModal() }, t('board.newIssueButton'))
           : null,
       ].filter(Boolean)));
@@ -2473,7 +2504,7 @@
   function buildColumnEl(col, issues, live, readOnly) {
     const dot = el('span', { class: 'state-dot', style: `background:${hashColor(col.name)}` });
     const actions = [];
-    if (!readOnly) {
+    if (boardCaps().editable) {
       actions.push(el('button', { class: 'btn-icon', title: t('board.newIssue'), 'aria-label': t('board.newIssueInColumn', { name: col.name }), onClick: () => openIssueModal({ state: col.name }) }, '+'));
       actions.push(el('button', { class: 'btn-icon', title: t('board.columnMenu'), 'aria-label': t('board.columnMenuAria', { name: col.name }), onClick: (e) => { e.stopPropagation(); openColumnMenu(col, e.currentTarget); } }, icon('more', 14)));
     }
@@ -2608,7 +2639,7 @@
     const attentionBadge = buildAttentionBadge(issue.attention);
     if (attentionBadge) badges.appendChild(attentionBadge);
     if (badges.childNodes.length) card.appendChild(badges);
-    if (!readOnly && isDocumentState(issue.state) && !liveEntry) {
+    if (boardCaps().editable && isDocumentState(issue.state) && !liveEntry) {
       card.appendChild(el('button', {
         class: 'btn btn-ghost btn-sm card-action',
         onClick: async (e) => {
@@ -2617,7 +2648,7 @@
         },
       }, t('issue.skipDocument')));
     }
-    if (!readOnly && isBlockedState(issue.state) && !liveEntry) {
+    if (boardCaps().editable && isBlockedState(issue.state) && !liveEntry) {
       card.appendChild(el('button', {
         class: 'btn btn-ghost btn-sm card-action',
         onClick: async (e) => {
@@ -2969,6 +3000,13 @@
       if (e.key === 'Enter') requestInput.blur();
     });
 
+    const caps = boardCaps();
+    stateSelect.disabled = caps.readOnly;
+    if (!caps.editable) {
+      titleInput.readOnly = true;
+      for (const control of [prioritySelect, agentSelect, labelsInput, blockedByInput, requestInput]) control.disabled = true;
+    }
+
     const fieldsGrid = el('div', { class: 'drawer-fields' }, [
       field(t('common.state'), stateSelect),
       field(t('common.priority'), prioritySelect),
@@ -2998,6 +3036,8 @@
     if (navBar) container.appendChild(navBar);
     container.appendChild(titleInput);
     container.appendChild(fieldsGrid);
+    const issueLink = trackerLink(detail.url, trackerLinkLabel());
+    if (issueLink) container.appendChild(el('div', { class: 'drawer-links' }, issueLink));
     container.appendChild(buildExecutionSection(detail));
     if (detail.attention) {
       container.appendChild(el('div', { class: `drawer-attention attention-${detail.attention.kind || 'info'}` }, [
@@ -3025,12 +3065,30 @@
     container.appendChild(buildRunHistorySection(detail));
     container.appendChild(buildArtifactsSection(detail));
     container.appendChild(buildDescriptionSection(detail));
+    const comments = Array.isArray(detail.comments) ? detail.comments : [];
+    if (comments.length) {
+      container.appendChild(el('div', { class: 'drawer-comments' }, [
+        el('div', { class: 'section-heading' }, t('issue.comments', { count: comments.length })),
+        buildCommentList(comments),
+      ]));
+    }
     container.appendChild(el('div', { class: 'drawer-meta' }, [
       el('div', null, t('issue.createdAgo', { ago: timeAgo(detail.created_at) })),
       el('div', null, t('issue.updatedAgo', { ago: timeAgo(detail.updated_at) })),
     ]));
-    container.appendChild(deleteBtn);
+    if (caps.editable) container.appendChild(deleteBtn);
     return container;
+  }
+
+  // A tracker issue's comments, oldest first: the agent's notes and replies.
+  function buildCommentList(comments) {
+    return el('ol', { class: 'issue-comments' }, comments.map((comment) => el('li', { class: 'issue-comment' }, [
+      el('div', { class: 'issue-comment-meta' }, [
+        el('strong', null, comment.author || t('common.unknown')),
+        el('span', null, comment.created_at ? ` · ${timeAgo(comment.created_at)}` : ''),
+      ]),
+      el('div', { class: 'issue-comment-body' }, renderMarkdown(comment.body || '')),
+    ])));
   }
 
   function buildRunHistorySection(detail) {
@@ -3167,7 +3225,9 @@
   function buildDescriptionSection(detail) {
     let editing = false;
     const section = el('div', { class: 'drawer-description' });
-    const editBtn = el('button', { class: 'btn btn-ghost btn-sm', onClick: toggle }, t('common.edit'));
+    const editBtn = boardCaps().editable
+      ? el('button', { class: 'btn btn-ghost btn-sm', onClick: toggle }, t('common.edit'))
+      : null;
     const heading = el('div', { class: 'section-heading' }, [el('span', null, t('common.description')), editBtn]);
     const body = el('div', { class: 'description-body' });
     section.appendChild(heading);
@@ -3405,7 +3465,7 @@
       el('div', { class: 'inbox-queue-head' }, [el('h1', { id: 'inbox-title' }, t('nav.inbox')), count]),
       filters,
     ]);
-    if (!readOnly) queue.appendChild(buildInboxComposer());
+    if (boardCaps().editable) queue.appendChild(buildInboxComposer());
     const groups = {};
     for (const [key, labelKey] of INBOX_GROUPS) {
       const headingId = `inbox-group-${key}`;
@@ -3742,6 +3802,10 @@
     if (hasMore) {
       nodes.push(inboxDisclosure('description', t('common.description'), () => renderMarkdown(detail.description)));
     }
+    const comments = Array.isArray(detail.comments) ? detail.comments : [];
+    if (comments.length) {
+      nodes.push(inboxDisclosure('comments', t('issue.comments', { count: comments.length }), () => buildCommentList(comments)));
+    }
     nodes.push(inboxDisclosure('diff', t('inbox.changesDiff'), () => {
       const box = el('div', null, [el('div', { class: 'history-muted' }, t('common.loading'))]);
       loadInboxDiff(detail.identifier, box);
@@ -3757,7 +3821,7 @@
     }, { lazy: true }));
     const artifactCount = Array.isArray(detail.artifacts) ? detail.artifacts.length : 0;
     nodes.push(inboxDisclosure('artifacts', `${t('artifacts.heading')} (${artifactCount})`, () => buildArtifactsSection(detail, { heading: false })));
-    nodes.push(inboxDisclosure('props', t('inbox.properties'), () => buildInboxPropsForm(detail, readOnly)));
+    nodes.push(inboxDisclosure('props', t('inbox.properties'), () => buildInboxPropsForm(detail, !boardCaps().editable)));
     return nodes;
   }
 
@@ -3808,7 +3872,7 @@
     if (isBlockedState(detail.state)) {
       return attentionText ? `${t('inbox.nextBlocked')} ${attentionText}` : t('inbox.nextBlocked');
     }
-    if (isHumanReviewColumn(col)) return t('inbox.nextReview');
+    if (isHumanReviewColumn(col)) return boardCaps().approve ? t('inbox.nextReview') : t('inbox.nextReviewMerge');
     if (!liveEntry && isDocumentState(detail.state)) return t('inbox.nextDocument');
     if (attentionText) return attentionText;
     const blockers = blockedByIds(detail);
@@ -3892,7 +3956,7 @@
   }
 
   // "Request changes" opens a short note form instead of moving at once; the
-  // note (when given) is appended to the description for the next agent run.
+  // note (when given) goes with the ticket for the next agent run.
   function buildInboxFeedbackForm(detail, reworkState, toggleButton) {
     const identifier = detail.identifier;
     const input = el('input', {
@@ -3921,10 +3985,9 @@
         if (wasImeEnter()) return;
         const note = input.value.trim();
         const fields = { state: reworkState };
-        if (note) {
-          const base = String(detail.description || '').replace(/\s+$/, '');
-          fields.description = base ? `${base}\n\n## Review feedback\n\n${note}` : `## Review feedback\n\n${note}`;
-        }
+        // The server keeps it with the ticket: in its body on a file board, as
+        // a comment on GitHub.
+        if (note) fields.feedback = note;
         send.disabled = true;
         try {
           await decideInboxIssue(identifier, fields, t('inbox.movedTo', { id: identifier, state: reworkState }));
@@ -3953,14 +4016,20 @@
 
   function buildInboxActions(detail, col, liveEntry, readOnly) {
     const identifier = detail.identifier;
+    const caps = boardCaps();
     const buttons = [];
     let feedbackForm = null;
+    // Where approving isn't a board action (GitHub: merge the pull request),
+    // the issue's own page is the main way forward from review.
+    const reviewInTracker = !caps.approve && isHumanReviewColumn(col);
+    const issueLink = trackerLink(detail.url, trackerLinkLabel(), reviewInTracker ? 'btn btn-primary' : 'btn btn-ghost');
+    if (issueLink && reviewInTracker) buttons.push(issueLink);
     if (!readOnly) {
       const columns = (state.board && state.board.columns) || [];
       if (isHumanReviewColumn(col)) {
         const shipState = inboxShipState(columns);
         const reworkState = inboxReworkState(columns);
-        if (shipState && shipState !== detail.state) {
+        if (caps.approve && shipState && shipState !== detail.state) {
           const approveButton = inboxActionButton(t('inbox.approveShip'), 'btn btn-primary', () => decideInboxIssue(
             identifier, { state: shipState }, t('inbox.movedTo', { id: identifier, state: shipState }),
           ), 'check');
@@ -3981,10 +4050,10 @@
           buttons.push(requestButton);
         }
       }
-      if (!liveEntry && isBlockedState(detail.state)) {
+      if (caps.editable && !liveEntry && isBlockedState(detail.state)) {
         buttons.push(inboxActionButton(t('issue.openRca'), 'btn btn-primary', () => runControlAction(api.recoverBlocked, identifier, t('issue.rcaQueued'))));
       }
-      if (!liveEntry && isDocumentState(detail.state)) {
+      if (caps.editable && !liveEntry && isDocumentState(detail.state)) {
         buttons.push(inboxActionButton(t('issue.skipDocument'), 'btn', () => runControlAction(api.skipDocument, identifier, t('issue.skippedDocument'))));
       }
       if (liveEntry) {
@@ -3998,6 +4067,7 @@
     boardButton.dataset.keys = 'b';
     boardButton.setAttribute('aria-keyshortcuts', 'b');
     buttons.push(boardButton);
+    if (issueLink && !reviewInTracker) buttons.push(issueLink);
     const actions = el('div', { class: 'inbox-actions', role: 'group', 'aria-label': t('inbox.actionsLabel') }, buttons);
     return feedbackForm ? [actions, feedbackForm] : [actions];
   }
@@ -6490,11 +6560,11 @@
     let tone = 'info';
     if (!data.configured) {
       title = t('preview.unconfigured');
-      detail = data.last_error || t('preview.unconfiguredHint');
+      detail = data.last_error || data.note || t('preview.unconfiguredHint');
       tone = 'warning';
     } else if (data.enabled === false) {
       title = t('preview.disabled');
-      detail = t('preview.disabledHint');
+      detail = data.note || t('preview.disabledHint');
       tone = 'warning';
     } else if (previewPhase(data) === 'failed') {
       title = t('preview.failed');
@@ -6534,7 +6604,7 @@
     return el('section', { class: 'preview-stage preview-stage-empty', 'aria-label': t('preview.productFrame') }, [
       el('div', { class: 'preview-empty-mark', 'aria-hidden': 'true' }, '▱'),
       el('h2', null, data.configured ? t('preview.awaitingLaunch') : t('preview.noTarget')),
-      el('p', null, data.configured ? t('preview.awaitingLaunchHint') : t('preview.noTargetHint')),
+      el('p', null, data.configured ? t('preview.awaitingLaunchHint') : (data.note || t('preview.noTargetHint'))),
     ]);
   }
 
@@ -7130,7 +7200,7 @@
       });
     });
     const actions = t('cmd.groupActions');
-    if (state.board && !state.board.board.read_only) {
+    if (boardCaps().editable) {
       commands.push({ group: actions, label: t('board.newIssue'), hint: '', run: () => openIssueModal() });
     }
     const storedTheme = readStoredTheme();
@@ -7652,7 +7722,7 @@
       if (state.route !== 'board') return;
 
       if (e.key === 'n' || e.key === 'N') {
-        if (!state.board || state.board.board.read_only) return;
+        if (!boardCaps().editable) return;
         e.preventDefault();
         openIssueModal();
       } else if (e.key === 'u' || e.key === 'U') {

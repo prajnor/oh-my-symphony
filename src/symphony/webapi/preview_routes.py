@@ -81,6 +81,7 @@ def _register_preview_routes(
         return {
             "configured": bool(cfg.preview.command),
             "enabled": cfg.preview.enabled,
+            "note": cfg.preview.note,
             **status,
             "release_gate": release_gate(cfg),
             "acceptance": list(cfg.preview.acceptance),

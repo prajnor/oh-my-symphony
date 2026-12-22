@@ -204,7 +204,8 @@
     "url_path": "/",
     "startup_timeout_ms": 30000,
     "release_ticket": "",
-    "acceptance": []
+    "acceptance": [],
+    "note": ""
   },
   "artifacts": {
     "enabled": true,

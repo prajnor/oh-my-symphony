@@ -689,6 +689,7 @@ def build_service_config(
         name="preview.startup_timeout_ms",
     )
     release_ticket = _as_str(preview_raw.get("release_ticket"), "").strip()
+    preview_note = _as_str(preview_raw.get("note"), "").strip()
     acceptance_raw = preview_raw.get("acceptance", [])
     if not isinstance(acceptance_raw, list) or not all(
         isinstance(item, str) and item.strip() for item in acceptance_raw
@@ -714,6 +715,7 @@ def build_service_config(
         startup_timeout_ms=startup_timeout_ms,
         release_ticket=release_ticket,
         acceptance=tuple(item.strip() for item in acceptance_raw),
+        note=preview_note,
     )
 
     artifacts_raw = cfg.get("artifacts") or {}

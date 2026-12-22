@@ -785,6 +785,18 @@ async def test_patch_moves_state_and_updates_fields(client: TestClient) -> None:
     assert detail["labels"] == ["a", "b"]
 
 
+async def test_patch_feedback_is_kept_in_the_ticket_body(client: TestClient) -> None:
+    resp = await client.patch(
+        "/api/v1/issues/SEED-1", json={"state": "Doing", "feedback": "Rename it."}
+    )
+    assert resp.status == 200
+    detail = await (await client.get("/api/v1/issues/SEED-1")).json()
+    assert detail["state"] == "Doing"
+    assert detail["description"].rstrip().endswith("Seed body.\n\n## Review feedback\n\nRename it.")
+    blank = await client.patch("/api/v1/issues/SEED-1", json={"feedback": " "})
+    assert blank.status == 400
+
+
 async def test_patch_rejects_running_state_change_without_mutating_file(
     client: TestClient, board_dir: Path
 ) -> None:
